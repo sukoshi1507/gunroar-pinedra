@@ -39,7 +39,10 @@ Scores (`gr.prf`) and the last replay are kept in `games/pinedra/gunroar`, on th
 
 ## Tested
 
-Early version: on one MiSTer it starts, loads its music and closes properly. The pad, twin sticks included, and the saved scores were checked with the PC build. Other MiSTers, processor speeds, 15 kHz CRTs and resolutions have not been checked. Reports are welcome.
+On one MiSTer at 640 × 480, an automated test with a virtual controller started a game,
+paused it and returned to the title. The test also sent input on both sticks.
+The test used a simulated clock. Physical controls, sound quality and smoothness during
+busy scenes still need a playtest. The PC build also passed the controller and save-file checks.
 
 ## Removing
 
@@ -47,7 +50,11 @@ Take `downloader_gunroar_pinedra.ini` off the card, then delete `pinedra/gunroar
 
 ## What the patch changes
 - The D-pad works, Start pauses, Select leaves a paused game.
-- Scores are saved at each game over, first thing on leaving, and never half written.
+- The score and replay are saved as soon as the game ends. Leaving with Esc or changing cores
+  during the game-over screen keeps the completed run. Abandoning a game in progress leaves
+  the last completed replay on disk.
+- Incomplete score files and invalid game modes fall back to defaults. A damaged replay is
+  skipped at startup. Score formats 13 and 14 and replay format 11 are supported.
 - Music is loaded in the order of its names: the first piece is the boss's.
 - Full screen by default, a shorter sound buffer, less work for D's garbage collector.
 
