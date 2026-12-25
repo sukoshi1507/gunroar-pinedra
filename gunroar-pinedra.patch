@@ -1,0 +1,267 @@
+diff --git i/sources/src/abagames/gr/gamemanager.d w/sources/src/abagames/gr/gamemanager.d
+index 65d06ac..ce09313 100644
+--- i/sources/src/abagames/gr/gamemanager.d
++++ w/sources/src/abagames/gr/gamemanager.d
+@@ -486,7 +486,12 @@ public class InGameState: GameState {
+   }
+ 
+   public override void move() {
+-    if (pad.keys[SDL_SCANCODE_P] == SDL_PRESSED) {
++    // Select leaves a paused game, or one that is over.
++    if ((pauseCnt > 0 || isGameOver) && pad.selectPressed()) {
++      gameManager.startTitle(isGameOver);
++      return;
++    }
++    if (pad.keys[SDL_SCANCODE_P] == SDL_PRESSED || pad.startPressed()) {
+       if (!pausePressed) {
+         if (pauseCnt <= 0 && !isGameOver)
+           pauseCnt = 1;
+@@ -619,6 +624,7 @@ public class InGameState: GameState {
+         SoundManager.disableSe();
+         prefManager.prefData.recordResult(scoreReel.actualScore, _gameMode);
+         _replayData.score = scoreReel.actualScore;
++        prefManager.save(); // Keep the scores when the game is ended from outside.
+       }
+     }
+   }
+diff --git i/sources/src/abagames/gr/prefmanager.d w/sources/src/abagames/gr/prefmanager.d
+index eb0daa3..43d1584 100644
+--- i/sources/src/abagames/gr/prefmanager.d
++++ w/sources/src/abagames/gr/prefmanager.d
+@@ -6,6 +6,8 @@
+ module abagames.gr.prefmanager;
+ 
+ private import std.stdio;
++private import std.file;
++private import std.process: environment;
+ private import abagames.util.prefmanager;
+ private import abagames.gr.gamemanager;
+ 
+@@ -19,6 +21,12 @@ public class PrefManager: abagames.util.prefmanager.PrefManager {
+   static string PREF_FILE = "gr.prf";
+   PrefData _prefData;
+ 
++  // The folder of the scores and the replays: GUNROAR_DATA, the current one without.
++  public static string dataFile(string name) {
++    string dir = environment.get("GUNROAR_DATA", "");
++    return dir.length ? dir ~ "/" ~ name : name;
++  }
++
+   public this() {
+     _prefData = new PrefData;
+   }
+@@ -27,7 +35,7 @@ public class PrefManager: abagames.util.prefmanager.PrefManager {
+     scope File fd;
+     try {
+       int[1] read_data;
+-      fd.open(PREF_FILE);
++      fd.open(dataFile(PREF_FILE));
+       fd.rawRead(read_data);
+       if (read_data[0] == VERSION_NUM_13)
+         _prefData.loadVer13(fd);
+@@ -44,14 +52,17 @@ public class PrefManager: abagames.util.prefmanager.PrefManager {
+   }
+ 
+   public void save() {
+-    scope File fd;
++    // Into a file beside it, which then takes its place: ended halfway, the old scores stay.
++    string file = dataFile(PREF_FILE);
+     try {
+-      fd.open(PREF_FILE, "wb");
++      File fd = File(file ~ ".new", "wb");
+       int[1] write_data = [VERSION_NUM];
+       fd.rawWrite(write_data);
+       _prefData.save(fd);
+-    } finally {
+       fd.close();
++      rename(file ~ ".new", file);
++    } catch (Exception e) {
++      stderr.writeln("The scores could not be saved: " ~ e.msg);
+     }
+   }
+ 
+diff --git i/sources/src/abagames/gr/replay.d w/sources/src/abagames/gr/replay.d
+index 3cf7c33..76d8a62 100644
+--- i/sources/src/abagames/gr/replay.d
++++ w/sources/src/abagames/gr/replay.d
+@@ -6,6 +6,8 @@
+ module abagames.gr.replay;
+ 
+ private import std.stdio;
++private import std.file: rename;
++private import abagames.gr.prefmanager;
+ private import abagames.util.sdl.recordableinput;
+ private import abagames.util.sdl.pad;
+ private import abagames.util.sdl.twinstick;
+@@ -35,7 +37,8 @@ public class ReplayData {
+     int[1] write_data_int;
+     long[1] write_data_long;
+     float[1] write_data_float;
+-    fd.open(dir ~ "/" ~ fileName, "wb");
++    string file = PrefManager.dataFile(dir ~ "/" ~ fileName);
++    fd.open(file ~ ".new", "wb");
+     write_data_int[0] = VERSION_NUM;
+     fd.rawWrite(write_data_int);
+     write_data_long[0] = seed;
+@@ -63,6 +66,7 @@ public class ReplayData {
+       break;
+     }
+     fd.close();
++    rename(file ~ ".new", file);
+   }
+ 
+   public void load(string fileName) {
+@@ -70,7 +74,7 @@ public class ReplayData {
+     int[1] read_data_int;
+     long[1] read_data_long;
+     float[1] read_data_float;
+-    fd.open(dir ~ "/" ~ fileName);
++    fd.open(PrefManager.dataFile(dir ~ "/" ~ fileName));
+     fd.rawRead(read_data_int);
+     if (read_data_int[0] != VERSION_NUM)
+       throw new Exception("Wrong version num");
+diff --git i/sources/src/abagames/gr/soundmanager.d w/sources/src/abagames/gr/soundmanager.d
+index aef4432..7c4ca00 100644
+--- i/sources/src/abagames/gr/soundmanager.d
++++ w/sources/src/abagames/gr/soundmanager.d
+@@ -6,6 +6,7 @@
+ module abagames.gr.soundmanager;
+ 
+ private import std.path;
++private import std.algorithm: sort;
+ private import std.file;
+ private import abagames.util.rand;
+ private import abagames.util.logger;
+@@ -46,7 +47,11 @@ public class SoundManager: abagames.util.sdl.sound.SoundManager {
+ 
+   private static void loadMusics() {
+     Music[string] musics;
+-    auto files = dirEntries(Music.dir, SpanMode.shallow);
++    // By name: the first is the boss's, whatever order the disk has them in.
++    string[] files;
++    foreach (string f; dirEntries(Music.dir, SpanMode.shallow))
++      files ~= f;
++    sort(files);
+     foreach (string fileName; files) {
+       string ext = extension(fileName);
+       if (ext != ".ogg" && ext != ".wav")
+@@ -116,11 +121,10 @@ public class SoundManager: abagames.util.sdl.sound.SoundManager {
+   }
+ 
+   public static void playMarkedSe() {
+-    string[] keys = seMark.keys;
+-    foreach (string key; keys) {
+-      if (seMark[key]) {
++    foreach (string key, ref bool marked; seMark) {
++      if (marked) {
+         se[key].play();
+-        seMark[key] = false;
++        marked = false;
+       }
+     }
+   }
+diff --git i/sources/src/abagames/util/sdl/mainloop.d w/sources/src/abagames/util/sdl/mainloop.d
+index 56ddd62..c5bbdbf 100644
+--- i/sources/src/abagames/util/sdl/mainloop.d
++++ w/sources/src/abagames/util/sdl/mainloop.d
+@@ -59,9 +59,9 @@ public class MainLoop {
+ 
+   // Quit and save preference.
+   private void quitLast() {
++    prefManager.save(); // First: a program whose core went away has little time left.
+     gameManager.close();
+     SoundManager.close();
+-    prefManager.save();
+     screen.closeSDL();
+     SDL_Quit();
+   }
+diff --git i/sources/src/abagames/util/sdl/pad.d w/sources/src/abagames/util/sdl/pad.d
+index 0d48092..931983e 100644
+--- i/sources/src/abagames/util/sdl/pad.d
++++ w/sources/src/abagames/util/sdl/pad.d
+@@ -59,12 +59,28 @@ public class Pad: Input {
+     keys = SDL_GetKeyboardState(null);
+   }
+ 
++  // The pad's Start, and its Select.
++  public bool startPressed() {
++    return stick && SDL_JoystickGetButton(stick, 7);
++  }
++
++  public bool selectPressed() {
++    return stick && SDL_JoystickGetButton(stick, 6);
++  }
++
+   public PadState getState() {
+     int x = 0, y = 0;
+     state.dir = 0;
+     if (stick) {
+       x = SDL_JoystickGetAxis(stick, 0);
+       y = SDL_JoystickGetAxis(stick, 1);
++      if (SDL_JoystickNumHats(stick) > 0) {
++        int hat = SDL_JoystickGetHat(stick, 0);
++        if (hat & SDL_HAT_RIGHT) state.dir |= PadState.Dir.RIGHT;
++        if (hat & SDL_HAT_LEFT) state.dir |= PadState.Dir.LEFT;
++        if (hat & SDL_HAT_DOWN) state.dir |= PadState.Dir.DOWN;
++        if (hat & SDL_HAT_UP) state.dir |= PadState.Dir.UP;
++      }
+     }
+     if (keys[SDL_SCANCODE_RIGHT] == SDL_PRESSED || keys[SDL_SCANCODE_KP_6] == SDL_PRESSED ||
+         keys[SDL_SCANCODE_D] == SDL_PRESSED || keys[SDL_SCANCODE_L] == SDL_PRESSED ||
+@@ -90,10 +106,10 @@ public class Pad: Input {
+     } else {
+       if (stick) {
+         btn1 = SDL_JoystickGetButton(stick, 0) + SDL_JoystickGetButton(stick, 3) +
+-               SDL_JoystickGetButton(stick, 4) + SDL_JoystickGetButton(stick, 7) +
++               SDL_JoystickGetButton(stick, 4) +
+                SDL_JoystickGetButton(stick, 8) + SDL_JoystickGetButton(stick, 11);
+         btn2 = SDL_JoystickGetButton(stick, 1) + SDL_JoystickGetButton(stick, 2) +
+-               SDL_JoystickGetButton(stick, 5) + SDL_JoystickGetButton(stick, 6) +
++               SDL_JoystickGetButton(stick, 5) +
+                SDL_JoystickGetButton(stick, 9) + SDL_JoystickGetButton(stick, 10);
+       }
+     }
+diff --git i/sources/src/abagames/util/sdl/screen3d.d w/sources/src/abagames/util/sdl/screen3d.d
+index 177aab1..b3ef740 100644
+--- i/sources/src/abagames/util/sdl/screen3d.d
++++ w/sources/src/abagames/util/sdl/screen3d.d
+@@ -36,7 +36,7 @@ public class Screen3D: Screen, SizableScreen {
+ version (PANDORA_OR_PYRA) {
+   bool _windowMode = false;
+ } else {
+-  bool _windowMode = true;
++  bool _windowMode = false;
+ }
+ 
+   protected abstract void init();
+diff --git i/sources/src/abagames/util/sdl/sound.d w/sources/src/abagames/util/sdl/sound.d
+index 3e3d919..037d749 100644
+--- i/sources/src/abagames/util/sdl/sound.d
++++ w/sources/src/abagames/util/sdl/sound.d
+@@ -33,7 +33,7 @@ public class SoundManager {
+     audio_rate = 44100;
+     audio_format = AUDIO_S16;
+     audio_channels = 1;
+-    audio_buffers = 4096;
++    audio_buffers = 1024;
+     bool sound_opened = false;
+     static if (SDL_MIXER_VERSION_ATLEAST(2, 0, 2)) {
+       const SDL_version *link_version = Mix_Linked_Version();
+diff --git i/sources/src/abagames/util/sdl/twinstick.d w/sources/src/abagames/util/sdl/twinstick.d
+index 2e38129..6e23490 100644
+--- i/sources/src/abagames/util/sdl/twinstick.d
++++ w/sources/src/abagames/util/sdl/twinstick.d
+@@ -77,6 +77,13 @@ version (PANDORA) {
+     if (stick) {
+       state.left.x = adjustAxis(SDL_JoystickGetAxis(stick, 0));
+       state.left.y = -adjustAxis(SDL_JoystickGetAxis(stick, 1));
++      if (SDL_JoystickNumHats(stick) > 0) {
++        int hat = SDL_JoystickGetHat(stick, 0);
++        if (hat & SDL_HAT_RIGHT) state.left.x = 1;
++        if (hat & SDL_HAT_LEFT) state.left.x = -1;
++        if (hat & SDL_HAT_DOWN) state.left.y = -1;
++        if (hat & SDL_HAT_UP) state.left.y = 1;
++      }
+       version (PANDORA) {
+         int rx = SDL_JoystickGetAxis(stick2, 0);
+         int ry = SDL_JoystickGetAxis(stick2, 1);
