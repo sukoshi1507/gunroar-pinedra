@@ -2,6 +2,8 @@
 
 [Gunroar](https://github.com/M-HT/gunroar), the 360-degree gunboat shooter by Kenta Cho (ABA Games, 2005), on the MiSTer FPGA with [Pinedra Collection](https://github.com/pinedra-collection/collection). An unofficial port; the game is free and included.
 
+> **A fan port.** It is made with respect for the independent spirit of the game and the work of its author. Its aim is to help more people discover titles that are usually known only to players in Japan.
+
 ![Two moments of the game](screenshot.png)
 
 *Pictures from the same code built for the PC. [En français plus bas.](#en-français)*
@@ -65,6 +67,8 @@ Pinedra Collection's own `build.sh WORKDIR` first (runtime and the `pinedra-arm`
 Gunroar is by Kenta Cho, the version for D 2 and SDL2 by M-HT. Pinedra GPU and Pinedra Collection are by catallo and their contributors. See `LICENSE-Gunroar.txt` and `LICENSES-libraries.txt`. The port was made by sukoshi1507.
 
 ## En français
+
+> **Portage de fan.** Cette adaptation non officielle respecte le caractère indépendant du jeu et le travail de son auteur. Son but est de faire découvrir des titres habituellement connus du seul public japonais.
 
 Portage non officiel de Gunroar sur MiSTer. Il faut Pinedra Collection déjà installé. Le jeu est gratuit et fourni.
 
